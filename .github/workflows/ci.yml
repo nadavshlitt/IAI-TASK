@@ -1,0 +1,146 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        app: [backend, frontend]
+
+    env:
+      IMAGE_TAG_SHA: ${{ matrix.app }}:${{ github.sha }}
+      IMAGE_TAG_LATEST: ${{ matrix.app }}:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      # ------------------------
+      # Stage: Setup & Test
+      # ------------------------
+      - name: Setup Python 3.10
+        uses: actions/setup-python@v4
+        with:
+          python-version: 3.10.19
+
+      - name: Install dependencies
+        working-directory: ./${{ matrix.app }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest
+          pip install flake8
+
+
+      - name: List installed packages
+        working-directory: ./${{ matrix.app }}
+        run: python -m pip list
+
+      - name: Run lint
+        working-directory: ./${{ matrix.app }}
+        run: flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+
+      - name: Run tests
+        working-directory: ./${{ matrix.app }}
+        run: |
+          mkdir -p test-results
+          python -m pytest tests/test_users.py -v --junitxml=test-results/results.xml
+        continue-on-error: false
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-pytest-results
+          path: ./${{ matrix.app }}/test-results/results.xml
+
+
+      # ------------------------
+      # Stage: Build
+      # ------------------------
+      - name: Build Docker image
+        run: |
+          docker build \
+            -f ./${{ matrix.app }}/Dockerfile \
+            --tag $IMAGE_TAG_SHA \
+            --tag $IMAGE_TAG_LATEST \
+            ./${{ matrix.app }}
+
+      # ------------------------
+      # Stage: Trivy Scan
+      # ------------------------
+      - name: Scan Docker image with Trivy
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: ${{ env.IMAGE_TAG_SHA }}
+          severity: CRITICAL,HIGH
+          exit-code: 1
+          format: table
+          cache: true
+
+      # ------------------------
+      # Stage: Push to ECR
+      # ------------------------
+      - name: Authenticate with ECR
+        uses: aws-actions/configure-aws-credentials@v3
+        with:
+          role-to-assume: arn:aws:iam::926806297399:role/github-ci-role
+          aws-region: us-east-1
+          role-session-name: GitHubActions
+
+      - name: Login to Amazon ECR
+        run: |
+          aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 926806297399.dkr.ecr.us-east-1.amazonaws.com
+
+      - name: Push Docker image
+        run: |
+          docker tag $IMAGE_TAG_SHA 926806297399.dkr.ecr.us-east-1.amazonaws.com/${{ matrix.app }}:${{ github.sha }}
+          docker tag $IMAGE_TAG_LATEST 926806297399.dkr.ecr.us-east-1.amazonaws.com/${{ matrix.app }}:latest
+          docker push 926806297399.dkr.ecr.us-east-1.amazonaws.com/${{ matrix.app }}:${{ github.sha }}
+          docker push 926806297399.dkr.ecr.us-east-1.amazonaws.com/${{ matrix.app }}:latest
+
+
+      # ------------------------
+      # Stage: Job Summary
+      # ------------------------
+      - name: Job Summary
+        if: always()
+        run: |
+          echo "###  CI Pipeline Summary" >> $GITHUB_STEP_SUMMARY
+          echo "- Application: **${{ matrix.app }}**" >> $GITHUB_STEP_SUMMARY
+          echo "- Commit SHA: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Docker Tags: \`$IMAGE_TAG_SHA\`, \`$IMAGE_TAG_LATEST\`" >> $GITHUB_STEP_SUMMARY
+          echo "- Tests Artifact: ${{ matrix.app }}-pytest-results" >> $GITHUB_STEP_SUMMARY
+
+      - name: Slack Notification
+        if: always()
+        uses: slackapi/slack-github-action@v2.1.1
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": "*CI Pipeline for ${{ matrix.app }} finished!*",
+              "blocks": [
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "*CI Pipeline Summary*\n• Application: `${{ matrix.app }}`\n• Status: `${{ job.status }}`\n• Commit: `${{ github.sha }}`\n• Docker Tags: `${{ env.IMAGE_TAG_SHA }}`, `${{ env.IMAGE_TAG_LATEST }}`\n• Test Artifact: `${{ matrix.app }}-pytest-results`"
+                  }
+                }
+              ]
+            }
