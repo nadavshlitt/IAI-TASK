@@ -1,0 +1,22 @@
+replicaCount: 1
+
+namespace: userlist-frontend
+
+
+image:
+  repository: 926806297399.dkr.ecr.us-east-1.amazonaws.com/frontend
+  tag: latest
+  pullPolicy: Always
+
+service:
+  type: ClusterIP
+  port: 5001
+
+ingress:
+  enabled: true
+  host: userlist-frontend.nadav.services
+  annotations: {}
+  tls: false
+
+env:
+  BACKEND_URL: http://userslist-backend.userlist-backend.svc.cluster.local:5000

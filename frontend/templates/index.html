@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Users List project</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-6">
+
+    <div class="w-full max-w-4xl bg-white rounded-xl shadow-lg p-8">
+        <!-- Header -->
+        <h1 class="text-4xl font-extrabold mb-6 text-gray-800 text-center">
+            Users List
+        </h1>
+
+        <!-- Search input -->
+        <div class="mb-6">
+            <input type="text" id="searchInput" placeholder="Search by ID"
+                   class="w-full p-3 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm transition duration-200">
+        </div>
+
+        <!-- Users table -->
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-indigo-600 text-white rounded-t-lg">
+                    <tr>
+                        <th class="px-6 py-3 text-left text-sm font-semibold">ID</th>
+                        <th class="px-6 py-3 text-left text-sm font-semibold">Name</th>
+                        <th class="px-6 py-3 text-left text-sm font-semibold">Email</th>
+                    </tr>
+                </thead>
+                <tbody id="usersBody" class="bg-white divide-y divide-gray-200"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- JS -->
+    <script src="{{ url_for('static', filename='js/users.js') }}"></script>
+
+    <style>
+        /* Hover effect */
+        #usersBody tr:hover {
+            background-color: #f0f4ff;
+            transition: background-color 0.2s;
+        }
+    </style>
+</body>
+</html>
